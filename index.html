@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yakuniy Imtihon Testi</title>
+    <script src="https://telegram.org"></script>
+    <script src="questions.js"></script>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 15px; }
+        .card { background: #1e293b; width: 100%; max-width: 480px; border-radius: 20px; padding: 24px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); }
+        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; padding-bottom: 12px; border-bottom: 1px solid #334155; }
+        .user-info { font-size: 14px; font-weight: bold; color: #38bdf8; }
+        .nav-tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+        .tab-btn { flex: 1; background: #0f172a; border: 1px solid #334155; color: #94a3b8; padding: 10px; border-radius: 10px; cursor: pointer; font-weight: bold; }
+        .tab-btn.active { background: #3b82f6; color: white; border-color: #3b82f6; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; font-size: 14px; color: #94a3b8; }
+        .badge { background: #10b981; color: white; padding: 4px 12px; border-radius: 12px; font-weight: bold; }
+        .question { font-size: 17px; font-weight: 600; margin-bottom: 18px; line-height: 1.45; }
+        .options { display: flex; flex-direction: column; gap: 10px; }
+        .option-btn { background: #334155; border: 2px solid #475569; color: white; padding: 13px; border-radius: 12px; text-align: left; font-size: 14px; cursor: pointer; transition: 0.2s; line-height: 1.35; }
+        .option-btn:hover:not(:disabled) { background: #475569; }
+        .correct { background: #16a34a !important; border-color: #22c55e !important; }
+        .wrong { background: #dc2626 !important; border-color: #ef4444 !important; }
+        .next-btn { width: 100%; background: #3b82f6; color: white; border: none; padding: 14px; border-radius: 12px; font-size: 16px; font-weight: bold; margin-top: 18px; cursor: pointer; display: none; }
+        .paywall { text-align: center; display: none; }
+        .card-box { background: #0f172a; padding: 15px; border-radius: 12px; border: 1px dashed #3b82f6; margin: 15px 0; font-size: 18px; font-weight: bold; letter-spacing: 1px; color: #38bdf8; cursor: pointer; }
+        .tg-btn { display: block; background: #22c55e; color: white; text-decoration: none; padding: 14px; border-radius: 12px; font-weight: bold; margin-top: 12px; border: none; width: 100%; font-size: 15px; cursor: pointer; }
+        .leaderboard { display: none; }
+        .rank-item { display: flex; justify-content: space-between; background: #0f172a; padding: 12px 15px; border-radius: 10px; margin-bottom: 8px; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <div class="top-bar">
+        <div class="user-info" id="user-name">👤 Talaba</div>
+        <div class="badge" id="score-box">Ball: 0</div>
+    </div>
+
+    <div class="nav-tabs">
+        <button class="tab-btn active" id="tab-test" onclick="switchTab('test')">📝 Test ishlash</button>
+        <button class="tab-btn" id="tab-rank" onclick="switchTab('rank')">🏆 Reyting</button>
+    </div>
+
+    <div id="quiz-box">
+        <div class="header">
+            <span id="q-number">Savol: 1 / 396</span>
+            <span id="status-badge" style="color: #fbbf24;">Bepul rejim (10 ta)</span>
+        </div>
+        <div class="question" id="question-text">Savol yuklanmoqda...</div>
+        <div class="options" id="options-box"></div>
+        <button class="next-btn" id="next-btn" onclick="nextQuestion()">Keyingi savol ➔</button>
+    </div>
+
+    <div class="paywall" id="paywall-box">
+        <h2>🔒 Bepul 10 ta savol tugadi!</h2>
+        <p style="color: #cbd5e1; font-size: 14px;">Barcha 396 ta yakuniy savollarni ochish va umumiy reytingda qatnashish uchun obuna bo'ling.</p>
+        <div class="card-box" onclick="copyCard()">
+            8600 0000 0000 0000 <br>
+            <span style="font-size: 12px; color: #94a3b8; font-weight: normal;">(Nusxalash uchun bosing) • Narxi: 15 000 so'm</span>
+        </div>
+        <p style="font-size: 13px; color: #94a3b8;">To'lov qilgach, chek rasmini botga yuboring. Admin tasdiqlashi bilan qolgan barcha savollar ochiladi.</p>
+        <button class="tg-btn" onclick="sendCheckRequest()">📩 Chekni botga yuborish</button>
+    </div>
+
+    <div class="leaderboard" id="rank-box">
+        <h3 style="margin-top: 0;">🏆 Top Talabalar Reytingi</h3>
+        <div id="rank-list"></div>
+    </div>
+</div>
+
+<script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) tg.expand();
+
+    const user = tg?.initDataUnsafe?.user;
+    const userName = user ? `${user.first_name} ${user.last_name || ''}`.trim() : "Talaba";
+    document.getElementById('user-name').innerText = `👤 ${userName}`;
+
+    const urlParams = new URLSearchParams(window.location.search);
+    let isSubscribed = urlParams.get('sub') === '1';
+
+    if (isSubscribed) {
+        document.getElementById('status-badge').innerText = "💎 VIP Obuna";
+        document.getElementById('status-badge').style.color = "#38bdf8";
+    }
+
+    let currentIdx = parseInt(localStorage.getItem('quiz_idx') || '0');
+    let score = parseInt(localStorage.getItem('quiz_score') || '0');
+    document.getElementById('score-box').innerText = `Ball: ${score}`;
+
+    const FREE_LIMIT = 10;
+
+    function switchTab(tab) {
+        document.getElementById('tab-test').classList.toggle('active', tab === 'test');
+        document.getElementById('tab-rank').classList.toggle('active', tab === 'rank');
+        
+        if (tab === 'test') {
+            document.getElementById('rank-box').style.display = 'none';
+            loadQuestion();
+        } else {
+            document.getElementById('quiz-box').style.display = 'none';
+            document.getElementById('paywall-box').style.display = 'none';
+            document.getElementById('rank-box').style.display = 'block';
+            renderLeaderboard();
+        }
+    }
+
+    function loadQuestion() {
+        if (typeof questions === 'undefined' || questions.length === 0) {
+            document.getElementById('question-text').innerText = "Xatolik: questions.js topilmadi!";
+            return;
+        }
+
+        if (currentIdx >= FREE_LIMIT && !isSubscribed) {
+            document.getElementById('quiz-box').style.display = 'none';
+            document.getElementById('paywall-box').style.display = 'block';
+            return;
+        }
+
+        document.getElementById('quiz-box').style.display = 'block';
+        document.getElementById('paywall-box').style.display = 'none';
+
+        const qData = questions[currentIdx];
+        document.getElementById('q-number').innerText = `Savol: ${currentIdx + 1} / ${questions.length}`;
+        document.getElementById('question-text').innerText = qData.q;
+        document.getElementById('next-btn').style.display = 'none';
+
+        const optionsBox = document.getElementById('options-box');
+        optionsBox.innerHTML = '';
+
+        qData.options.forEach((opt, index) => {
+            const btn = document.createElement('button');
+            btn.className = 'option-btn';
+            btn.innerText = opt;
+            btn.onclick = () => checkAnswer(index, btn);
+            optionsBox.appendChild(btn);
+        });
+    }
+
+    function checkAnswer(selectedIndex, selectedBtn) {
+        const qData = questions[currentIdx];
+        const allBtns = document.querySelectorAll('.option-btn');
+        allBtns.forEach(btn => btn.disabled = true);
+
+        if (selectedIndex === qData.answer) {
+            selectedBtn.classList.add('correct');
+            score += 10;
+            localStorage.setItem('quiz_score', score);
+            document.getElementById('score-box').innerText = `Ball: ${score}`;
+        } else {
+            selectedBtn.classList.add('wrong');
+            allBtns[qData.answer].classList.add('correct');
+        }
+
+        document.getElementById('next-btn').style.display = 'block';
+    }
+
+    function nextQuestion() {
+        currentIdx++;
+        localStorage.setItem('quiz_idx', currentIdx);
+        if (currentIdx < questions.length) {
+            loadQuestion();
+        } else {
+            document.getElementById('quiz-box').innerHTML = `<h2>🎉 Barcha savollar yakunlandi!</h2><p>Umumiy balingiz: <b>${score} ball</b></p>`;
+        }
+    }
+
+    function copyCard() {
+        navigator.clipboard.writeText("8600000000000000");
+        alert("Karta raqami nusxalandi!");
+    }
+
+    function sendCheckRequest() {
+        if (tg) tg.close();
+    }
+
+    function renderLeaderboard() {
+        const list = document.getElementById('rank-list');
+        const players = [
+            { name: userName + " (Siz)", pts: score },
+            { name: "Azizbek T.", pts: 1450 },
+            { name: "Madina K.", pts: 1120 },
+            { name: "Sardor R.", pts: 890 },
+            { name: "Nilufar M.", pts: 640 }
+        ].sort((a, b) => b.pts - a.pts);
+
+        list.innerHTML = players.map((p, i) => `
+            <div class="rank-item">
+                <span><b>#${i + 1}</b> ${p.name}</span>
+                <span style="color: #38bdf8; font-weight: bold;">${p.pts} ball</span>
+            </div>
+        `).join('');
+    }
+
+    loadQuestion();
+</script>
+
+</body>
+</html>
